@@ -102,4 +102,65 @@ Our directory structure used for the deployment looks like this:
     \- data
     \- certs
   \- Portus
+    \- nginx
+    \- docker\registry
 ```
+
+The complete file looks like:
+```
+web:
+  restart: always
+  extends:
+    file: docker/compose-common.yml
+    service: web
+  volumes:
+    - /opt/Portus:/portus:z
+    - /opt/docker-registry/certs:/certs:z
+  environment:
+    PRIVATE_KEY_PATH: /certs/dregistry.example.com-key.pem
+  links:
+    - db
+  command: /portus/bin/web_entry.sh
+
+db:
+  restart: always
+  image: mariadb
+  environment:
+    MYSQL_ROOT_PASSWORD: xxxx
+  volumes:
+    - /export/mysql:/var/lib/mysql:z
+
+registry:
+  restart: always
+  extends:
+    file: docker/compose-common.yml
+    service: registry
+  volumes:
+    - /opt/docker-registry/data:/registry_data:z
+    - /opt/docker-registry/certs:/certs:z
+    - /opt/Portus/docker/registry:/registry:z
+  entrypoint: /registry/entry.sh
+  env_file: docker/environment
+  links:
+    - web
+  ports:
+    - 5001:5001 # required to access debug service
+```
+
+### bin\web_entry.sh
+
+Running both thin and nginx required us to start both in the Portus container. We do this in the `web_entry.sh` script:
+
+```
+thin start -C config/thin.yml -d
+if [ -f /etc/nginx/nginx.conf ] ; then
+        # we need to do a little bit configuring
+        rm -f /etc/nginx/nginx.conf
+        ln -s /portus/nginx/nginx.conf /etc/nginx/nginx.conf
+        ln -s /portus/nginx/sites-enabled/portus /etc/nginx/sites-enabled/
+fi
+nginx
+```
+
+### config\thin.yml, nginx.conf, sites-enabled/portus
+
