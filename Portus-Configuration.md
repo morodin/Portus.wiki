@@ -1,6 +1,8 @@
 Our [Portus](https://github.com/SUSE/Portus) configuration uses the docker approach.
 
-We run three containers on a system with firewalld and selinux. 
+We run three containers on a system with firewalld and selinux, all services are configured to use secure connection and authenticate against out LDAP infrastructure. To run this scenario, we needed to configure the system and the Portus application a bit different than described on the wiki page of the project. 
+
+The host system configuration can be found here.
 
 ## System configuration
 
