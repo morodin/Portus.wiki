@@ -2,7 +2,10 @@ Our [Portus](https://github.com/SUSE/Portus) configuration uses the docker appro
 
 We run three containers on a system with firewalld and selinux, all services are configured to use secure connection and authenticate against out LDAP infrastructure. To run this scenario, we needed to configure the system and the Portus application a bit different than described on the wiki page of the project. 
 
-The host system configuration can be found here.
+We were faced with two main challenges:
+
+1. Using SSL required NGinx to be included in the scenario. This was done by adding NGinx to the Portus container. 
+2. Reaching the service using the same hostname `dregistry.example.com`, allowing the services to communicate not through docker links but through the external name. 
 
 ## System configuration
 
@@ -61,3 +64,42 @@ Based on this, we created a zone file for the docker interface and added the sam
 ```
 
 We made sure that this assignment was reboot save.
+
+## DockerFile Changes
+
+The docker containers for Portus include a registry, a db and the Portus container itself. We left the first two untouched, but had to change the Portus container to include NGinx. Our way might be quite wrong, and if so, please contact us.
+
+```
+Dockerfile
+FROM rails:4.2.2
+MAINTAINER Flavio Castelli <fcastelli@suse.com>
+
+RUN apt-get update
+RUN apt-get install -y wget tcpdump curl nginx
+
+RUN mkdir /portus
+...
+```
+
+We included the command to install nginx (and some helpful tools).
+
+Additional it was necessary to change the default nginx config to our needs. Normally, the swapping of the file could be done in the container, but we had some problem with it and included it in the start code for the portus container. 
+
+## docker-compose.yml
+
+The docker-compose file had to be adapted, because:
+
+* SELinux required different syntax (adding `:z` option)
+* using our own certificates
+* using host provided paths and binding them to the containers
+* different start commands
+
+Our directory structure used for the deployment looks like this:
+```
+- opt
+  \- mysql 
+  \- docker-registry
+    \- data
+    \- certs
+  \- Portus
+```
