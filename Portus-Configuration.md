@@ -45,6 +45,17 @@ docker-registry.xml
 </service>
 ```
 
+Based on this, we created a zone file for the docker interface and added the same services to the zone for the standard host interface:
 
+```
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <short>Docker Internal</short>
+  <description>Docker internal firewall</description>
+  <interface name="docker0"/>
+  <service name="docker-registry"/>
+  <service name="portus"/>
+</zone>
+```
 
-
+We made sure that this assignment was reboot save.
