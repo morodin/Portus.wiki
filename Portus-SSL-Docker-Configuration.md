@@ -315,3 +315,49 @@ server {
   }
 }
 ```
+
+## Secrects
+
+Our `secrets.yml` included our private key and the FQDN:
+```
+development:
+  secret_key_base: xxxx
+  encryption_private_key_path: '/certs/dregistry.example.com-key.pem'
+  machine_fqdn: 'dregistry.example.com'
+  portus_password: 'xxxx'
+```
+
+## Registry configuration
+
+The last file we changed was the `config.yml` for the registry. We had to try to get the realm/issuer information right:
+
+```
+docker/registry/config.yml
+version: 0.1
+loglevel: debug
+storage:
+  filesystem:
+    rootdirectory: /registry_data
+  delete:
+    enabled: true
+http:
+  addr: 0.0.0.0:5000
+  debug:
+    addr: 0.0.0.0:5001
+  tls:
+    certificate: /certs/dregistry.pem
+    key: /certs/dregistry.example.com-key.pem
+auth:
+  token:
+    realm: https://dregistry.example.com:3000/v2/token
+    service: dregistry.example:5000
+    issuer: dregistry.example.com
+    rootcertbundle: /certs/dregistry.pem
+notifications:
+  endpoints:
+    - name: portus
+      url: https://dregistry.example:3000/v2/webhooks/events
+      timeout: 500ms
+      threshold: 5
+      backoff: 1s
+```
