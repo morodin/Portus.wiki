@@ -164,3 +164,154 @@ nginx
 
 ### config\thin.yml, nginx.conf, sites-enabled/portus
 
+There is already an existing Wiki-Entry describing the  [NGinx/Thin Setup](https://github.com/SUSE/Portus/wiki/An-NGinx-setup). Just for completeness, the following configuration files are used:
+
+```
+config/thin.yml
+servers: 2
+onebyone: true
+socket: /portus/tmp/sockets/thin.sock
+```
+
+The Ngnix configuration had to include the 'daemon off' to have nginx running as process inside the docker environment.
+```
+nginx.conf
+user root root;
+worker_processes 2;
+daemon off;
+
+events {
+  worker_connections 1024;
+}
+
+http {
+  include       mime.types;
+  default_type  application/octet-stream;
+  charset       UTF-8;
+
+  # Some basic config.
+  server_tokens off;
+  sendfile      on;
+  tcp_nopush    on;
+  tcp_nodelay   on;
+
+  # On timeouts.
+  keepalive_timeout     65;
+  client_header_timeout 240;
+  client_body_timeout   240;
+  fastcgi_read_timeout  249;
+  reset_timedout_connection on;
+
+  # And finally include the enabled sites.
+  include /portus/nginx/sites-enabled/*;
+}
+```
+
+For the Nginx Portus configuration, we followed the example, added the certificates and had to change the 
+`proxy_set_header Host` to include the port number.
+```
+sites-enabled/portus
+# We use Thin with two listening sockets. This way we avoid problems as the one
+# described in: https://github.com/SUSE/Portus/issues/373.
+upstream portus {
+  server unix:///portus/tmp/sockets/thin.0.sock max_fails=1 fail_timeout=15s;
+  server unix://portus/tmp/sockets/thin.1.sock max_fails=1 fail_timeout=15s;
+}
+
+server {
+  listen 3000 ssl spdy;
+  server_name dregistry.example.com;
+
+  ##
+  # SSL
+
+  ssl on;
+
+  # Certificates
+  ssl_certificate /certs/dregistry.pem;
+  ssl_certificate_key /certs/dregistry.example.com-key.pem;
+
+  # Enable session resumption to improve https performance
+  # http://vincent.bernat.im/en/blog/2011-ssl-session-reuse-rfc5077.html
+  ssl_session_cache shared:SSL:10m;
+  ssl_session_timeout 10m;
+
+  # Enables server-side protection from BEAST attacks
+  # http://blog.ivanristic.com/2013/09/is-beast-still-a-threat.html
+  ssl_prefer_server_ciphers on;
+
+  # Disable SSLv3 (enabled by default since nginx 0.8.19)
+  # since it's less secure than TLS
+  # http://en.wikipedia.org/wiki/Secure_Sockets_Layer#SSL_3.0
+  ssl_protocols TLSv1 TLSv1.1 TLSv1.2;
+
+  # Ciphers chosen for forward secrecy and compatibility.
+  #
+  # http://blog.ivanristic.com/2013/08/configuring-apache-nginx-and-openssl-for-forward-secrecy.html
+  ssl_ciphers 'EECDH+ECDSA+AESGCM EECDH+aRSA+AESGCM EECDH+ECDSA+SHA384 EECDH+ECDSA+SHA256 EECDH+aRSA+SHA384 EECDH+aRSA+SHA256 EECDH+aRSA+RC4 EECDH EDH+aRSA RC4
+!aNULL !eNULL !LOW !3DES !MD5 !EXP !PSK !SRP !DSS';
+
+  # SPDY config
+  spdy_headers_comp 1;
+
+  ##
+  # Log
+
+  access_log /var/log/nginx/access.log;
+  error_log /var/log/nginx/error.log;
+
+  ##
+  # Docker-specific stuff.
+
+  proxy_set_header Host $http_host;   # required for Docker client sake
+  proxy_set_header X-Forwarded-Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Scheme $scheme;
+
+  # disable any limits to avoid HTTP 413 for large image uploads
+  client_max_body_size 0;
+
+  # required to avoid HTTP 411: see Issue #1486
+  # (https://github.com/docker/docker/issues/1486)
+  chunked_transfer_encoding on;
+
+  ##
+  # Custom headers.
+
+  # Adding HSTS[1] (HTTP Strict Transport Security) to avoid SSL stripping[2].
+  #
+  # [1] https://developer.mozilla.org/en-US/docs/Security/HTTP_Strict_Transport_Security
+  # [2] https://en.wikipedia.org/wiki/SSL_stripping#SSL_stripping
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains";
+
+  # Don't allow the browser to render the page inside a frame or iframe
+  # and avoid Clickjacking. More in the following link:
+  #
+  # https://developer.mozilla.org/en-US/docs/HTTP/X-Frame-Options
+  add_header X-Frame-Options DENY;
+
+  # Disable content-type sniffing on some browsers.
+  add_header X-Content-Type-Options nosniff;
+
+  # This header enables the Cross-site scripting (XSS) filter built into
+  # most recent web browsers. It's usually enabled by default anyway, so the
+  # role of this header is to re-enable the filter for this particular
+  # website if it was disabled by the user.
+  add_header X-XSS-Protection "1; mode=block";
+
+  ##
+  # Location
+
+  location / {
+    proxy_pass http://portus;
+    proxy_read_timeout 900;
+    proxy_set_header Host $host:3000;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering on;
+    auth_basic off;
+  }
+}
+```
